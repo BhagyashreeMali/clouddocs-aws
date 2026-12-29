@@ -9,6 +9,8 @@ SNS_TOPIC_ARN = os.getenv("SNS_TOPIC_ARN", "")
 DYNAMODB_TABLE = os.getenv("DYNAMODB_TABLE", "clouddocs-activity")
 API_KEY = os.getenv("API_KEY", "")
 COMPREHEND_ENABLED = os.getenv("COMPREHEND_ENABLED") == "true"
+BEDROCK_MODEL_ID = os.getenv("BEDROCK_MODEL_ID", "")
+TEXTRACT_ENABLED = os.getenv("TEXTRACT_ENABLED") == "true"
 MAX_UPLOAD_BYTES = 1_000_000
 
 

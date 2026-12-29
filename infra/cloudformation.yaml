@@ -8,6 +8,10 @@ Parameters:
     Type: String
     Default: ""
     Description: Optional email address for notifications
+  BedrockModelId:
+    Type: String
+    Default: ""
+    Description: Optional Bedrock model or inference profile ID for summaries
   VpcCidr:
     Type: String
     Default: 10.0.0.0/16
@@ -202,6 +206,8 @@ Resources:
               - {Effect: Allow, Action: ["sqs:SendMessage", "sqs:ReceiveMessage", "sqs:DeleteMessage"], Resource: !GetAtt Queue.Arn}
               - {Effect: Allow, Action: "sns:Publish", Resource: !Ref Topic}
               - {Effect: Allow, Action: "comprehend:DetectSentiment", Resource: "*"}
+              - {Effect: Allow, Action: "bedrock:InvokeModel", Resource: "*"}
+              - {Effect: Allow, Action: "textract:DetectDocumentText", Resource: "*"}
 
   # ---------- ECS + Load balancer ----------
   Cluster:
@@ -252,6 +258,8 @@ Resources:
           Command: [python, -m, app.worker]
           Environment:
             - {Name: COMPREHEND_ENABLED, Value: "true"}
+            - {Name: TEXTRACT_ENABLED, Value: "true"}
+            - {Name: BEDROCK_MODEL_ID, Value: !Ref BedrockModelId}
             - {Name: AWS_REGION, Value: !Ref "AWS::Region"}
             - {Name: S3_BUCKET, Value: !Ref Bucket}
             - {Name: SQS_QUEUE_URL, Value: !Ref Queue}
@@ -357,6 +365,41 @@ Resources:
           MetricName: ApproximateNumberOfMessagesVisible
           Dimensions: [{Name: QueueName, Value: !GetAtt Queue.QueueName}]
           Statistic: Average
+
+  # ---------- Security and cost ----------
+  WebAcl:
+    Type: AWS::WAFv2::WebACL
+    Properties:
+      Scope: REGIONAL
+      DefaultAction: {Allow: {}}
+      VisibilityConfig: {SampledRequestsEnabled: true, CloudWatchMetricsEnabled: true, MetricName: !Sub "${AWS::StackName}-acl"}
+      Rules:
+        - Name: rate-limit
+          Priority: 0
+          Action: {Block: {}}
+          Statement:
+            RateBasedStatement:
+              Limit: 2000
+              AggregateKeyType: FORWARDED_IP
+              ForwardedIPConfig: {HeaderName: X-Forwarded-For, FallbackBehavior: NO_MATCH}
+          VisibilityConfig: {SampledRequestsEnabled: true, CloudWatchMetricsEnabled: true, MetricName: rate-limit}
+        - Name: known-bad-inputs
+          Priority: 1
+          OverrideAction: {None: {}}
+          Statement:
+            ManagedRuleGroupStatement: {VendorName: AWS, Name: AWSManagedRulesKnownBadInputsRuleSet}
+          VisibilityConfig: {SampledRequestsEnabled: true, CloudWatchMetricsEnabled: true, MetricName: known-bad-inputs}
+  WebAclAssociation:
+    Type: AWS::WAFv2::WebACLAssociation
+    Properties: {ResourceArn: !Ref Alb, WebACLArn: !GetAtt WebAcl.Arn}
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Condition: HasEmail
+    Properties:
+      Budget: {BudgetType: COST, TimeUnit: MONTHLY, BudgetLimit: {Amount: 10, Unit: USD}}
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 80}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref AlertEmail}]
 
   # ---------- Monitoring ----------
   Dashboard:

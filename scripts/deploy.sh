@@ -20,6 +20,7 @@ docker push "$IMAGE"
 
 PARAMS=("ImageUri=$IMAGE")
 if [ -n "${1:-}" ]; then PARAMS+=("AlertEmail=$1"); fi
+if [ -n "${BEDROCK_MODEL_ID:-}" ]; then PARAMS+=("BedrockModelId=$BEDROCK_MODEL_ID"); fi
 
 aws cloudformation deploy --region "$REGION" --stack-name "$STACK" \
   --template-file infra/cloudformation.yaml \

@@ -30,15 +30,15 @@ button{cursor:pointer;border-color:var(--accent);color:var(--accent);font-weight
 <body>
 <main>
   <h1>CloudDocs</h1>
-  <p>Upload a text file to count its words and see which ones appear most.</p>
+  <p>Upload a text or PDF file to summarize it, count its words and see which ones appear most.</p>
   <div class="controls">
     <label for="key">API key</label>
     <input id="key" type="password" autocomplete="off">
     <button id="save">Connect</button>
   </div>
   <div class="drop" id="drop">
-    <p>Drop a text file here (up to 1 MB), or choose one.</p>
-    <input type="file" id="file" aria-label="Choose a text file" accept=".txt,.md,.csv,.py,.log">
+    <p>Drop a text, PDF or image file here (images need AWS) (up to 1 MB), or choose one.</p>
+    <input type="file" id="file" aria-label="Choose a text or PDF file" accept=".png,.jpg,.jpeg,.pdf,.txt,.md,.csv,.py,.log">
   </div>
   <p id="message" role="status"></p>
   <div class="grid">
@@ -67,7 +67,7 @@ function render() {
   $("list").replaceChildren(...docs.map(d => {
     const b = el("button", d.filename, "doc");
     b.setAttribute("aria-pressed", d.id === selected);
-    b.append(el("small", d.status === "COMPLETED" ? d.word_count + " words" + (d.sentiment ? ", " + d.sentiment.toLowerCase() + " tone" : "") : "Processing…"));
+    b.append(el("small", d.status === "COMPLETED" ? d.word_count + " words" + (d.sentiment ? ", " + d.sentiment.toLowerCase() + " tone" : "") : d.status === "FAILED" ? "Could not read this file" : "Processing…"));
     b.onclick = () => { selected = d.id; render(); };
     return b;
   }));
@@ -75,6 +75,7 @@ function render() {
   const doc = docs.find(d => d.id === selected) || docs[0];
   const words = doc?.word_frequencies || [];
   $("detail").replaceChildren(el("p", doc ? doc.filename : "Results appear here."));
+  if (doc?.summary) $("detail").append(el("p", doc.summary));
   const max = Math.max(1, ...words.map(w => w[1]));
   for (const [word, count] of words) {
     const row = el("div", "", "row"), track = el("div", ""), fill = el("div", "", "fill");

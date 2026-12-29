@@ -40,6 +40,22 @@ def test_sentiment(monkeypatch):
     assert worker.detect_sentiment("great work") == "POSITIVE"
 
 
+def test_summary_and_text_extraction():
+    assert worker.extract_text("a.txt", b"hello") == "hello"
+    summary = worker.summarize("Cloud is useful. Cats sleep. Cloud scales cloud apps. Rain fell.")
+    assert "Cloud scales cloud apps." in summary
+
+
+def test_image_text_uses_textract(monkeypatch):
+    class Fake:
+        def detect_document_text(self, **_):
+            return {"Blocks": [{"BlockType": "LINE", "Text": "hello cloud"}]}
+
+    monkeypatch.setattr(config, "TEXTRACT_ENABLED", True)
+    monkeypatch.setattr(worker, "client", lambda _: Fake())
+    assert worker.extract_text("scan.png", b"x") == "hello cloud"
+
+
 def test_requires_api_key():
     with TestClient(app) as api:
         assert api.get("/documents").status_code == 401

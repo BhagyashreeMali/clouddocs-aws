@@ -2,7 +2,7 @@
 
 ![Python](https://img.shields.io/badge/Python-3.12-blue) ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688) ![AWS](https://img.shields.io/badge/AWS-ECS%20Fargate-orange) ![License](https://img.shields.io/badge/License-MIT-green)
 
-CloudDocs is an event-driven document processing platform. Upload a text file through a REST API and a background worker counts its words, extracts the most frequent terms, saves the result and publishes a notification.
+CloudDocs is an event-driven document processing platform. Upload a text or PDF file through a REST API and a background worker counts its words, extracts the most frequent terms, saves the result and publishes a notification.
 
 ## Architecture
 
@@ -26,6 +26,14 @@ flowchart LR
     CW --> SNS
 ```
 
+## Summaries
+
+Locally, the summary picks the key sentences from the document. On AWS, set `BEDROCK_MODEL_ID` to a model your account can use before deploying to get summaries from Amazon Bedrock:
+
+```bash
+BEDROCK_MODEL_ID=<model-or-inference-profile-id> bash scripts/deploy.sh
+```
+
 ## AWS services
 
 | Service | Purpose |
@@ -34,6 +42,10 @@ flowchart LR
 | CloudFront | HTTPS entry point |
 | Comprehend | Sentiment analysis (English) |
 | Application Auto Scaling | Scales API on CPU, worker on queue depth |
+| Bedrock | Optional AI summaries |
+| Textract | Reads text from PNG and JPG images |
+| WAF | Rate limiting and known-bad request blocking |
+| AWS Budgets | Emails when monthly cost passes $8 (needs an alert email) |
 | ECR | Stores the Docker image |
 | Application Load Balancer | Public entry point and health checks |
 | RDS PostgreSQL | Document metadata and results |
@@ -126,7 +138,7 @@ bash scripts/destroy.sh
 
 - CloudFront provides HTTPS to users, but CloudFront to load balancer is HTTP and the load balancer is still publicly reachable. Add a certificate and restrict the origin before sending real data.
 - ECS tasks use public subnets to avoid NAT Gateway cost; inbound traffic is restricted by security groups.
-- Add Cognito authentication, database migrations (Alembic) and PDF support.
+- Add Cognito authentication, database migrations (Alembic) and OCR for scanned PDFs.
 
 ## Author
 

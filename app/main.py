@@ -39,6 +39,7 @@ def serialize(doc: Document) -> dict:
         "status": doc.status,
         "word_count": doc.word_count,
         "sentiment": doc.sentiment,
+        "summary": doc.summary,
         "top_words": [w for w, _ in doc.top_words] if doc.top_words else None,
         "word_frequencies": doc.top_words,
         "created_at": doc.created_at.isoformat(),
