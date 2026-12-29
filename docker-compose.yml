@@ -1,0 +1,41 @@
+x-env: &env
+  DATABASE_URL: postgresql+psycopg://clouddocs:localpass@db:5432/clouddocs
+  AWS_ENDPOINT_URL: http://aws:5000
+  AWS_ACCESS_KEY_ID: test
+  AWS_SECRET_ACCESS_KEY: test
+  AWS_REGION: ap-south-1
+  S3_BUCKET: clouddocs-local
+  SQS_QUEUE_URL: http://aws:5000/123456789012/clouddocs-queue
+  SNS_TOPIC_ARN: arn:aws:sns:ap-south-1:123456789012:clouddocs-topic
+  API_KEY: local-dev-key
+
+services:
+  db:
+    image: postgres:16
+    environment: {POSTGRES_USER: clouddocs, POSTGRES_PASSWORD: localpass, POSTGRES_DB: clouddocs}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clouddocs"]
+      interval: 3s
+      retries: 20
+  aws:
+    image: motoserver/moto:latest
+  setup:
+    build: .
+    environment: *env
+    command: python -m scripts.local_setup
+    volumes: ["./scripts:/srv/scripts:ro"]
+    depends_on: [aws]
+  api:
+    build: .
+    environment: *env
+    ports: ["8000:8000"]
+    depends_on:
+      db: {condition: service_healthy}
+      setup: {condition: service_completed_successfully}
+  worker:
+    build: .
+    environment: *env
+    command: python -m app.worker
+    depends_on:
+      db: {condition: service_healthy}
+      setup: {condition: service_completed_successfully}
