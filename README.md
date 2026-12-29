@@ -1,98 +1,78 @@
-# CloudDocs: Serverless-Container Document Processing on AWS
+# CloudDocs
 
-![Python](https://img.shields.io/badge/Python-3.12-blue) ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688) ![AWS](https://img.shields.io/badge/AWS-ECS%20Fargate-orange) ![License](https://img.shields.io/badge/License-MIT-green)
+**Upload a document, get its summary, word count and most frequent words.** An event-driven application built with Python, FastAPI and AWS.
 
-CloudDocs is an event-driven document processing platform. Upload a text or PDF file through a REST API and a background worker counts its words, extracts the most frequent terms, saves the result and publishes a notification.
+![Python](https://img.shields.io/badge/Python-3.12-blue) ![FastAPI](https://img.shields.io/badge/FastAPI-API-009688) ![AWS](https://img.shields.io/badge/AWS-CloudFormation-orange) ![License](https://img.shields.io/badge/License-MIT-green)
+
+> **Status:** runs and is used locally with Docker. The AWS infrastructure is defined in CloudFormation and passes `cfn-lint`, but has not yet been deployed to a live account.
+
+## Features
+
+- Web dashboard with drag-and-drop upload and a word frequency chart
+- REST API with API key authentication
+- Text and PDF processing in a background worker, with retries and a dead-letter queue
+- Summaries: key-sentence extraction, or Amazon Bedrock when configured
+- On AWS only: sentiment analysis (Comprehend) and image text reading (Textract)
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    U[Client] -->|HTTPS| CF[CloudFront] --> ALB[Application Load Balancer]
-    W --> C[Comprehend]
-    ALB --> API[ECS Fargate: FastAPI]
+    U[User] -->|HTTPS| CF[CloudFront] --> ALB[Load Balancer + WAF]
+    ALB --> API[ECS Fargate: API]
     API --> S3[(S3)]
     API --> DB[(RDS PostgreSQL)]
-    API --> Q[SQS Queue]
-    Q --> W[ECS Fargate: Worker]
-    Q -. after 3 failures .-> DLQ[Dead-letter Queue]
+    API --> Q[SQS] --> W[ECS Fargate: Worker]
+    Q -.-> DLQ[Dead-letter queue] --> CW[CloudWatch alarm]
     W --> S3
     W --> DB
-    W --> SNS[SNS Topic]
-    SNS --> L[Lambda]
-    L --> DDB[(DynamoDB)]
-    SNS --> E[Email]
-    DLQ --> CW[CloudWatch Alarm]
+    W --> AI[Comprehend / Textract / Bedrock]
+    W --> SNS[SNS] --> L[Lambda] --> DDB[(DynamoDB)]
     CW --> SNS
-```
-
-## Summaries
-
-Locally, the summary picks the key sentences from the document. On AWS, set `BEDROCK_MODEL_ID` to a model your account can use before deploying to get summaries from Amazon Bedrock:
-
-```bash
-BEDROCK_MODEL_ID=<model-or-inference-profile-id> bash scripts/deploy.sh
+    EC2[EC2 admin host] --> DB
 ```
 
 ## AWS services
 
-| Service | Purpose |
+| Area | Services |
 |---|---|
-| ECS Fargate | Runs the API and worker containers |
-| CloudFront | HTTPS entry point |
-| Comprehend | Sentiment analysis (English) |
-| Application Auto Scaling | Scales API on CPU, worker on queue depth |
-| Bedrock | Optional AI summaries |
-| Textract | Reads text from PNG and JPG images |
-| WAF | Rate limiting and known-bad request blocking |
-| AWS Budgets | Emails when monthly cost passes $8 (needs an alert email) |
-| ECR | Stores the Docker image |
-| Application Load Balancer | Public entry point and health checks |
-| RDS PostgreSQL | Document metadata and results |
-| S3 | Uploaded files (encrypted, private) |
-| SQS | Asynchronous job queue with dead-letter queue |
-| SNS | Completion and alarm notifications |
-| Lambda | Writes notifications to the activity log |
-| DynamoDB | Activity log |
-| Secrets Manager | Database password and API key |
-| IAM | Scoped roles for each component |
-| VPC | Network isolation; database in private subnets |
-| CloudWatch | Container logs and failure alarm |
-| CloudFormation | Infrastructure as code |
+| Compute | ECS Fargate, ECR, Lambda, EC2, Application Auto Scaling |
+| Data | RDS PostgreSQL, S3, DynamoDB |
+| Messaging | SQS, SNS |
+| AI | Comprehend, Textract, Bedrock (optional) |
+| Network | VPC, Application Load Balancer, CloudFront |
+| Security | IAM, Secrets Manager, WAF, Systems Manager |
+| Operations | CloudFormation, CloudWatch, AWS Budgets |
 
-## Project structure
+## Quick start (no AWS account needed)
 
-```
-app/          FastAPI service, worker, database and AWS clients
-infra/        CloudFormation template
-lambda_fn/    Lambda source (also inlined in the template)
-scripts/      Deploy, destroy and local setup
-tests/        Automated tests with mocked AWS
-```
-
-## Run locally
-
-Requires Docker. No AWS account is needed; AWS services are mocked with Moto.
+Requires [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
 ```bash
+git clone https://github.com/BhagyashreeMali/clouddocs-aws.git
+cd clouddocs-aws
 docker compose up --build
 ```
 
-Open http://localhost:8000/docs for the interactive API docs, or use curl:
+| Page | Address |
+|---|---|
+| Dashboard | http://localhost:8000 |
+| API docs | http://localhost:8000/docs |
 
-```bash
-echo "aws makes cloud computing simple" > sample.txt
-curl -H "x-api-key: local-dev-key" -F "file=@sample.txt" http://localhost:8000/documents
-curl -H "x-api-key: local-dev-key" http://localhost:8000/documents
-```
+API key for local use: `local-dev-key`. S3, SQS and SNS are mocked with Moto. Stop with `Ctrl+C`, then `docker compose down`.
 
-The Lambda and DynamoDB steps run only on real AWS.
+## API
 
-## Dashboard
+| Method | Endpoint | Auth | Description |
+|---|---|---|---|
+| GET | `/health` | No | API and database health |
+| POST | `/documents` | API key | Upload a file (max 1 MB) |
+| GET | `/documents` | API key | List recent documents |
+| GET | `/documents/{id}` | API key | Status and results |
 
-Open http://localhost:8000, enter the API key (`local-dev-key` locally) and drop in a text file. The page shows processing status and a chart of the most frequent words.
+Send the key in the `x-api-key` header.
 
-## Run tests
+## Tests
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
@@ -102,43 +82,41 @@ python -m pytest -q
 
 ## Deploy to AWS
 
-Prerequisites: AWS CLI v2 configured (`aws configure`), Docker running, and a Bash shell (Git Bash or WSL on Windows).
+Requires AWS CLI v2 and Docker.
 
-> **Cost warning:** the load balancer, RDS, Fargate tasks and public IPs are billed while they exist. Set up an AWS Budget alert and destroy the stack when you finish.
-
-```bash
-bash scripts/deploy.sh you@example.com   # email is optional
-```
-
-Then confirm the SNS subscription email, and call the API:
+> **Cost warning:** these resources are billable. The budget alert only sends email; it does not stop spending.
 
 ```bash
-API_URL=<ApiUrl from the output>
-API_KEY=$(aws secretsmanager get-secret-value --secret-id <ApiKeySecretArn> \
-  --query SecretString --output text --region ap-south-1)
-curl -H "x-api-key: $API_KEY" -F "file=@sample.txt" $API_URL/documents
+aws configure
+bash scripts/deploy.sh you@example.com
 ```
 
-Remove everything:
+For Bedrock summaries, set `BEDROCK_MODEL_ID` to a model your account can use before the deploy command.
+
+**Database login:** open EC2 > Instances > `clouddocs-db-host` > Connect > Session Manager, then run `db-login`.
+
+**Clean up:**
 
 ```bash
 bash scripts/destroy.sh
 ```
 
-## API reference
+## Project structure
 
-| Method | Endpoint | Auth | Description |
-|---|---|---|---|
-| GET | `/health` | No | API and database health |
-| POST | `/documents` | API key | Upload a file (max 1 MB) |
-| GET | `/documents` | API key | List recent documents |
-| GET | `/documents/{id}` | API key | Status and results |
+```
+app/          API, worker, dashboard and database code
+infra/        CloudFormation template
+lambda_fn/    Activity logging function
+scripts/      Deploy, destroy and local setup
+tests/        Automated tests
+```
 
-## Limitations and future work
+## Limitations
 
-- CloudFront provides HTTPS to users, but CloudFront to load balancer is HTTP and the load balancer is still publicly reachable. Add a certificate and restrict the origin before sending real data.
-- ECS tasks use public subnets to avoid NAT Gateway cost; inbound traffic is restricted by security groups.
-- Add Cognito authentication, database migrations (Alembic) and OCR for scanned PDFs.
+- CloudFront to load balancer traffic is HTTP, and the load balancer is publicly reachable.
+- One shared API key; there are no user accounts.
+- RDS rotates its password, and running containers need a restart to pick it up.
+- Scanned PDFs are not supported.
 
 ## Author
 
